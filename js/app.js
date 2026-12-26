@@ -397,9 +397,9 @@
       '<ol class="path" aria-label="Progress">' + PATH.map((p, i) => i === 3 && s.auto ? 'Agent acts' : p).map((p, i) => '<li class="' + (i < at ? 'done' : i === at ? 'now' : '') + '" ' + (i === at ? 'aria-current="step"' : '') + '>' + p + '</li>').join('') + '</ol>' +
       '<div class="hint"><p>' + text + '</p>' + (buttons ? '<div class="btns">' + buttons + '</div>' : '') + '</div>' +
       '<div class="swap" role="group" aria-label="Choose a panel">' + tabs.map(([k, l]) => '<button type="button" id="tab-' + k + '" data-act="tab" data-arg="' + k + '" aria-pressed="' + (state.tab === k) + '">' + l + '</button>').join('') + '</div>' +
-      '<div class="trio">' + customerPanel(o, s) + agentPanel(o, s) +
+      '<div class="trio">' + customerPanel(o, s) +
       '<section class="panel chat ' + (state.tab === 'seller' ? 'show' : '') + '" aria-label="Priya’s phone"><header><span class="ava seller" aria-hidden="true">P</span><div><h2>Priya’s phone</h2><p class="small">WhatsApp chat with Order rescue</p></div></header><div class="scroll" id="sc-seller">' +
-      (s.msgs.map((m, i) => sellerMsg(o, s, m, i === s.msgs.length - 1)).join('') || '<p class="empty">' + (s.stage === 'quiet' ? 'No message. This one isn’t worth disturbing Priya for.' : 'Nothing yet. Priya hears from the agent only when there’s a decision to make.') + '</p>') + '</div></section></div>';
+      (s.msgs.map((m, i) => sellerMsg(o, s, m, i === s.msgs.length - 1)).join('') || '<p class="empty">' + (s.stage === 'quiet' ? 'No message. This one isn’t worth disturbing Priya for.' : 'Nothing yet. Priya hears from the agent only when there’s a decision to make.') + '</p>') + '</div></section>' + agentPanel(o, s) + '</div>';
   }
 
   // ---------- Stuck orders ----------
@@ -451,18 +451,18 @@
   // ---------- Results ----------
   const WHO_SAID = { no_cash: 'Customers who had no cash', was_away: 'Customers who couldn’t receive it', price_or_unsure: 'Customers who weren’t sure', rider_extra: 'Riders who asked for extra money', no_reply: 'Not available, and no reply', no_reply_refused: 'Marked refused, and no reply' };
   const TRIED = { link: 'Sent a UPI link', coupon: 'Sent a UPI link with a coupon', rebook: 'Booked a new time', alone: 'Left alone' };
-  const DOING = { link: 'sending a UPI link', coupon: 'sending a UPI link with a coupon', rebook: 'booking a new delivery time' };
-  // What real results show, and the new suggestion if they changed it
+  const DOING = { link: 'sending a UPI link', coupon: 'sending a UPI link with a coupon', rebook: 'booking a new delivery time', return: 'letting the parcel return' };
+  // What real results show, and whether they changed the suggestion
   function learnedCard() {
     const items = Object.keys(D.CHANCES).map(reason => {
       const seen = Object.keys(TRIED).map(m => [m, state.learned[reason + ':' + m]]).filter(x => x[1]);
       if (!seen.length) return '';
       const rd = D.SAVED.find(x => x.reason === reason) || null, o = D.ORDERS.find(x => rd ? x.reply === rd.reply : E.noReplyReason(x) === reason);
       const says = learned => E.decide(order(o.id), rd, state.settings, learned, courier()).move;
-      const now = o && says(state.learned), changed = o && now !== says({});
+      const now = o ? says(state.learned) : 'return', changed = o && now !== says({}), known = o || E.ENDS.includes(reason);
       return '<div class="learnt"><h3>' + (WHO_SAID[reason] || D.REASONS[reason]) + '</h3>' + seen.map(([m, l]) => '<p>' + TRIED[m] + ': ' + l.ok + ' of ' + l.n + (l.n === 1 ? ' parcel' : ' parcels') + ' delivered.</p>').join('') +
         (seen.some(x => x[0] === 'link' || x[0] === 'coupon') ? '<p class="small muted">Counts every parcel that got a link, even if the customer then paid cash.</p>' : '') +
-        (changed ? '<p>So the agent now suggests <b>' + (DOING[now] || 'leaving it to the courier') + '</b> instead.</p>' : '') + '</div>';
+        (known ? '<p>' + (changed ? 'So the agent now suggests' : 'The agent still suggests') + ' <b>' + (DOING[now] || 'leaving it to the courier') + '</b>' + (changed ? ' instead' : '') + '.</p>' : '') + '</div>';
     }).join('');
     return '<section class="card"><h2>What the agent has learned</h2><p class="muted">When a move keeps failing, or parcels arrive anyway, the agent changes its suggestions. Payments that fail because of the bank or UPI aren’t counted.</p>' +
       (items || '<p class="note">Nothing yet. Finish an order in the walkthrough, or load an example.</p>') +
@@ -472,7 +472,7 @@
   function resultsView() {
     const h = D.HISTORY, a = h.plannedDelivered / h.planned, b = h.aloneDelivered / h.alone, extra = Math.round((a - b) * h.planned), kept = extra * h.valueOfSave - h.messageCost;
     const done = D.ORDERS.filter(x => ['delivered', 'came_back', 'returning'].includes(state.orders[x.id].stage));
-    return '<div class="head"><div><h1>Results</h1><p>Last 30 days, sample figures</p></div></div><section class="big"><div><p>Extra money kept before payment fees, early estimate</p><p class="fig">' + rs(kept) + '</p><p>That’s about ' + extra + ' more parcels delivered than we’d expect without the agent.</p></div><div class="bars"><div><div class="t"><span>Orders with a plan</span><span>' + h.plannedDelivered + ' of ' + h.planned + ' delivered</span></div><div class="b"><i style="width:' + a * 100 + '%"></i></div></div><div class="alone"><div class="t"><span>Similar orders left alone</span><span>' + h.aloneDelivered + ' of ' + h.alone + ' delivered</span></div><div class="b"><i style="width:' + b * 100 + '%"></i></div></div><p class="small">This counts every order with a plan, even the ones you skipped. About 1 in 10 is left alone at random to compare. With only 8 so far, the agent may have made no difference. At least 30 would give a clearer answer.</p></div></section>' +
+    return '<div class="head"><div><h1>Results</h1><p>Sample figures for the last 30 days. Orders you finish in this demo aren’t added.</p></div></div><section class="big"><div><p>Extra money kept before payment fees, early estimate</p><p class="fig">' + rs(kept) + '</p><p>That’s about ' + extra + ' more parcels delivered than we’d expect without the agent.</p></div><div class="bars"><div><div class="t"><span>Orders with a plan</span><span>' + h.plannedDelivered + ' of ' + h.planned + ' delivered</span></div><div class="b"><i style="width:' + a * 100 + '%"></i></div></div><div class="alone"><div class="t"><span>Similar orders left alone</span><span>' + h.aloneDelivered + ' of ' + h.alone + ' delivered</span></div><div class="b"><i style="width:' + b * 100 + '%"></i></div></div></div></section>' +
       '<div class="two">' + learnedCard() +
       '<section class="card"><h2>Orders you finished in this demo</h2>' + (done.length ? '<ul class="logs">' + done.map(x => '<li style="grid-template-columns:1fr auto"><span>' + x.id + ' · ' + esc(x.item) + ' · ' + rs(x.price) + '</span>' + pill(state.orders[x.id]) + '</li>').join('') + '</ul>' : '<p class="muted">None yet. Finish an order in the walkthrough and it will show here.</p>') + '</section></div>';
   }
