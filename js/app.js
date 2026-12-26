@@ -3,7 +3,8 @@
   const D = RescueData, E = RescueEngine, A = RescueAgent;
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const rs = n => (n < 0 ? '−' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
+  // Whole rupees. Exactly half a rupee rounds away from zero, for gains and losses alike.
+  const rs = n => { const r = Math.round(Math.abs(n) + 1e-6); return (n < 0 && r ? '−' : '') + '₹' + r.toLocaleString('en-IN'); };
   const T = { fail: '2:40 pm', ask: '2:41 pm', reply: '2:55 pm', plan: '2:57 pm', approve: '3:10 pm', offer: '3:11 pm', pay: '3:40 pm', after: '3:41 pm', night: '8:00 pm', next: 'Next day', ask2: '3:00 pm', reply2: '3:05 pm', plan2: '3:06 pm', auto: '2:58 pm' };
   const QUESTION = (id) => 'Your delivery of order ' + id + ' from Priya’s store didn’t go through today. What happened? If you no longer want it, please tell us why.';
   const order = id => { const o = D.ORDERS.find(x => x.id === +id), c = state && state.costs[+id]; return c === undefined ? o : { ...o, cost: c }; };
@@ -201,7 +202,7 @@
       tell(s, T.next, 'text', ok ? { title: 'Order ' + id + ' delivered', text: 'The courier’s own retry worked. ' + rs(amt) + ' collected in cash. We did nothing here, so I don’t count it as saved.' } : { title: 'Order ' + id + ' is coming back', text: 'The courier’s one retry failed, so the parcel is being returned.' });
       log(s, T.next, (ok ? 'Delivered by the courier’s own retry.' : 'The one retry failed. The parcel is coming back.') + (known ? ' Updated the estimate for doing nothing.' : ''));
     } else {
-      if (ok) tell(s, T.next, 'text', { title: 'Order ' + id + ' saved', text: 'Delivered. ' + rs(amt) + (s.paid ? ' received by UPI.' : ' collected in cash.') + (o.label === 'refused' ? ' The courier had marked it refused.' : '') });
+      if (ok) tell(s, T.next, 'text', { title: 'Order ' + id + ' saved', text: 'Delivered. ' + rs(amt) + (s.paid ? ' received by UPI.' : ' collected in cash.') });
       else tell(s, T.next, s.paid ? 'refund' : 'text', { title: 'Order ' + id + ' is coming back', text: 'The one retry also failed, so the courier is returning the parcel.' + (fair ? ' I’ll trust this move a little less next time.' : ' The UPI problem wasn’t the customer’s doing, so I won’t count this against payment links.') });
       log(s, T.next, (ok ? 'Delivered. ' : 'The one retry failed. The parcel is coming back. ') + (fair ? (ok ? 'Updated' : 'Lowered') + ' the estimate for this move.' : 'Not counted for payment links, because the bank failed.'));
     }
@@ -358,6 +359,7 @@
     const go = picked === 'nothing' ? 'Leave it to the courier' : picked === 'own' ? 'Send my message' : (compact ? 'Approve this' : 'Approve: ' + low(NAMES[picked]));
     return '<div class="moves' + (compact ? ' tight' : '') + '" data-order="' + o.id + '"><div class="cap"><span></span><span></span>' + (known ? '<span>Delivered</span><span>Gain</span>' : '') + '</div>' + list.map(m => { const r = known && d.rows.find(x => x.move === m);
       return '<label class="' + (picked === m ? 'on' : '') + '"><input type="radio" name="move" id="mv-' + m + '" value="' + m + '" ' + (picked === m ? 'checked' : '') + '><span><b>' + NAMES[m] + '</b>' + (m === 'link' ? '<small>' + (d.move === m ? 'Suggested. ' : '') + 'The customer pays before delivery</small>' : d.move === m ? '<small>Suggested' + (m === 'return' ? (s.reading ? ', because the customer doesn’t want it' : ', because the customer never replied') : '') + '</small>' : m === 'coupon' && !compact ? '<small>Not suggested, but you can choose it</small>' : '') + '</span><span class="num">' + (r ? Math.round(r.chance * 100) + '%' : '') + '</span><span class="num"><b>' + (r ? rs(r.gain) : '') + '</b></span></label>' + (picked === m && more ? '<div class="more">' + more + '</div>' : ''); }).join('') + '</div>' +
+      (known ? '<p class="small muted" style="margin-top:10px">Gains are compared with doing nothing, before payment fees.</p>' : '') +
       (s.follow ? '<p class="small muted" style="margin-top:10px">You’ve already written to this customer once. To avoid bothering them, call them if you need to know more.</p>' : '') +
       '<div class="foot">' + btn('approvepick', go, 'main', o.id) + (compact ? btn('unchange', 'Back', '', o.id) : '') + '</div>';
   }
@@ -415,7 +417,7 @@
     };
     const group = (name, list, right, empty) => list.length || empty ? '<section class="group"><header><h2>' + name + (list.length ? ' (' + list.length + ')' : '') + '</h2>' + (right || '') + '</header>' + (list.length ? '<div class="rows">' + list.map(row).join('') + '</div>' : '<div class="card muted">' + empty + '</div>') + '</section>' : '';
     const done = of('delivered', 'came_back', 'returning');
-    return '<div class="head"><div><h1>Stuck orders</h1><p>' + D.ORDERS.length + ' cash-on-delivery parcels failed today, worth ' + rs(D.ORDERS.reduce((t, o) => t + o.price, 0)) + '</p></div></div>' +
+    return '<div class="head"><div><h1>Stuck orders</h1><p>' + D.ORDERS.length + ' cash-on-delivery parcels failed today, worth ' + rs(D.ORDERS.reduce((t, o) => t + o.price, 0)) + '.' + (plans.some(bulk) ? ' Gains shown are before payment fees.' : '') + '</p></div></div>' +
       (state.orders[1042].stage === 'asked' ? '<div class="hint"><p>This is the seller’s screen. To follow one order from failure to delivery, play it on both phones.</p><div class="btns">' + btn('watch', 'Start the walkthrough', 'main', 1042) + '</div></div>' : '') +
       group('Needs your approval', plans, plans.some(bulk) ? btn('bulk', chosen.length ? 'Approve ' + chosen.length + (chosen.length === 1 ? ' plan' : ' plans') : 'Select plans to approve', 'main', '', chosen.length ? '' : 'disabled') : '', 'Nothing needs your approval right now.') +
       group('Needs your judgement', of('ask', 'courier_fail')) + group('In progress', of('asked', 'thinking', 'offered', 'paying', 'paid', 'booked')) + group('Left to the courier’s one retry', of('quiet', 'skipped', 'off')) + group('Done', done);
@@ -437,7 +439,8 @@
   }
   function maths(d, m, value) {
     const r = d.rows.find(x => x.move === m), a = d.rows.find(x => x.move === 'nothing').chance; if (!r || m === 'nothing') return '';
-    const p = x => Math.round(x * 100) + '%', cost = m === 'coupon' ? ' − ' + p(r.chance) + ' × ' + rs(r.coupon.off) + ' coupon − ₹1 message' : m === 'return' ? '' : ' − ₹1 message';
+    // Up to two decimals here, so the printed sum adds up to the printed gain
+    const p = x => +(x * 100).toFixed(2) + '%', cost = m === 'coupon' ? ' − ' + p(r.chance) + ' × ' + rs(r.coupon.off) + ' coupon − ₹1 message' : m === 'return' ? '' : ' − ₹1 message';
     return '<p class="small" style="margin-top:10px">(' + p(r.chance) + ' − ' + p(a) + ' if we do nothing) × ' + rs(value) + cost + ' = <b>' + rs(r.gain) + '</b></p><p class="small muted">The chances are starting guesses until real results correct them. Gains are averages over many such orders.</p>';
   }
   function previewText(o, s, m) {
@@ -469,7 +472,7 @@
   function resultsView() {
     const h = D.HISTORY, a = h.plannedDelivered / h.planned, b = h.aloneDelivered / h.alone, extra = Math.round((a - b) * h.planned), kept = extra * h.valueOfSave - h.messageCost;
     const done = D.ORDERS.filter(x => ['delivered', 'came_back', 'returning'].includes(state.orders[x.id].stage));
-    return '<div class="head"><div><h1>Results</h1><p>Last 30 days, sample figures</p></div></div><section class="big"><div><p>Extra money kept, early estimate</p><p class="fig">' + rs(kept) + '</p><p>That’s about ' + extra + ' more parcels delivered than we’d expect without the agent.</p></div><div class="bars"><div><div class="t"><span>Orders with a plan</span><span>' + h.plannedDelivered + ' of ' + h.planned + ' delivered</span></div><div class="b"><i style="width:' + a * 100 + '%"></i></div></div><div class="alone"><div class="t"><span>Similar orders left alone</span><span>' + h.aloneDelivered + ' of ' + h.alone + ' delivered</span></div><div class="b"><i style="width:' + b * 100 + '%"></i></div></div><p class="small">This counts every order with a plan, even the ones you skipped. About 1 in 10 is left alone at random to compare. With only 8 so far, the agent may have made no difference. At least 30 would give a clearer answer.</p></div></section>' +
+    return '<div class="head"><div><h1>Results</h1><p>Last 30 days, sample figures</p></div></div><section class="big"><div><p>Extra money kept before payment fees, early estimate</p><p class="fig">' + rs(kept) + '</p><p>That’s about ' + extra + ' more parcels delivered than we’d expect without the agent.</p></div><div class="bars"><div><div class="t"><span>Orders with a plan</span><span>' + h.plannedDelivered + ' of ' + h.planned + ' delivered</span></div><div class="b"><i style="width:' + a * 100 + '%"></i></div></div><div class="alone"><div class="t"><span>Similar orders left alone</span><span>' + h.aloneDelivered + ' of ' + h.alone + ' delivered</span></div><div class="b"><i style="width:' + b * 100 + '%"></i></div></div><p class="small">This counts every order with a plan, even the ones you skipped. About 1 in 10 is left alone at random to compare. With only 8 so far, the agent may have made no difference. At least 30 would give a clearer answer.</p></div></section>' +
       '<div class="two">' + learnedCard() +
       '<section class="card"><h2>Orders you finished in this demo</h2>' + (done.length ? '<ul class="logs">' + done.map(x => '<li style="grid-template-columns:1fr auto"><span>' + x.id + ' · ' + esc(x.item) + ' · ' + rs(x.price) + '</span>' + pill(state.orders[x.id]) + '</li>').join('') + '</ul>' : '<p class="muted">None yet. Finish an order in the walkthrough and it will show here.</p>') + '</section></div>';
   }
